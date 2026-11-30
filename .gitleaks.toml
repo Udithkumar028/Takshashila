@@ -1,0 +1,10 @@
+title = "Takshasila gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholder values in documentation and the example env file"
+paths = [
+  '''^\.env\.example$''',
+]
