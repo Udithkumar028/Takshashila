@@ -34,5 +34,6 @@ rejected and closed are terminal. Reopening is a super_admin-only function and i
 - waiting -> manually_verified requires a completed verification_reviews.checklist.
 - physically_verified -> id_generated requires a physical_verifications row with all 3 sets ticked.
 - id_generated -> active_in_batch requires a batch_members row.
+- Batch assignment serializes on the selected batch row. A full batch may be exceeded only by an administrator or super administrator providing a reason; the override is audited.
 - Every transition writes status_transitions and audit_logs in the same transaction.
 - Direct UPDATE of applications.status is forbidden by RLS.

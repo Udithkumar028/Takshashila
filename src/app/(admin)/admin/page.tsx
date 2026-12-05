@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Settings } from "lucide-react";
 
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -9,6 +10,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 type ApplicationRow = { id: string; full_name: string; status: string; applicant_id: string };
 
 export default function AdminPage() {
+  const router = useRouter();
   const [supabase] = useState(createSupabaseBrowserClient);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -17,17 +19,17 @@ export default function AdminPage() {
   useEffect(() => {
     async function load() {
       const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) { window.location.href = "/login"; return; }
+      if (!auth.user) { router.replace("/login"); return; }
       const [{ data: profile }, { data: rows }] = await Promise.all([
         supabase.from("profiles").select("role").eq("id", auth.user.id).maybeSingle(),
         supabase.from("applications").select("id,full_name,status,applicant_id").order("created_at", { ascending: false }),
       ]);
-      if (!profile || !["admin", "super_admin"].includes(profile.role)) { window.location.href = "/dashboard"; return; }
+      if (!profile || !["admin", "super_admin"].includes(profile.role)) { router.replace("/dashboard"); return; }
       setApplications((rows as ApplicationRow[] | null) ?? []);
       setLoading(false);
     }
     void load();
-  }, [supabase]);
+  }, [router, supabase]);
 
   async function transition(application: ApplicationRow, target: string) {
     setError("");

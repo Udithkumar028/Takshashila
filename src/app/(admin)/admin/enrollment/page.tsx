@@ -142,6 +142,9 @@ export default async function EnrollmentPage({ searchParams }: { searchParams: S
                             {availableBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}{batch.capacity ? ` (capacity ${batch.capacity})` : ""}</option>)}
                           </select>
                         </label>
+                        <label className="grid gap-1 text-sm font-medium">Capacity override reason <span className="font-normal text-muted-foreground">Required only if the batch is full</span>
+                          <input name="overrideReason" maxLength={500} className="min-h-11 rounded-xl border border-input bg-background px-3" />
+                        </label>
                         <button disabled={availableBatches.length === 0} className="min-h-11 rounded-xl bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50">Assign to batch</button>
                       </form>
                       <p className="text-sm text-muted-foreground">ID {activeCardByMember.get(application.applicant_id)?.id_number ?? "not found"} · PDF is available to the member before batch assignment.</p>

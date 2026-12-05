@@ -40,6 +40,24 @@ describe("parseServerEnv", () => {
     expect(parseServerEnv(valid).SIGNED_URL_TTL_SECONDS).toBe(120);
   });
 
+  it("treats blank SMTP template values as unconfigured", () => {
+    const parsed = parseServerEnv({
+      ...valid,
+      SMTP_HOST: "",
+      SMTP_PORT: "",
+      SMTP_USER: "",
+      SMTP_PASSWORD: "",
+      SMTP_FROM_EMAIL: "",
+      SMTP_FROM_NAME: "",
+    });
+    expect(parsed.SMTP_HOST).toBeUndefined();
+    expect(parsed.SMTP_PORT).toBeUndefined();
+  });
+
+  it("rejects a partial SMTP configuration", () => {
+    expect(() => parseServerEnv({ ...valid, SMTP_HOST: "smtp.example.net" })).toThrow(/SMTP_HOST/);
+  });
+
   it("coerces SIGNED_URL_TTL_SECONDS from a string", () => {
     expect(parseServerEnv({ ...valid, SIGNED_URL_TTL_SECONDS: "60" }).SIGNED_URL_TTL_SECONDS).toBe(
       60,

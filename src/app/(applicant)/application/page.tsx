@@ -14,7 +14,7 @@ import {
 import { ProgressRing } from "@/components/application/ProgressRing";
 import { Stepper, type StepItem } from "@/components/application/Stepper";
 import { type DocumentState } from "@/components/application/StatusChip";
-import { saveConsentAndSubmit, saveEducation, savePersonalDetails } from "@/app/(applicant)/application/actions";
+import { saveConsentAndSubmit, saveEducation, savePersonalDetails, saveSkills } from "@/app/(applicant)/application/actions";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Education = {
@@ -114,6 +114,8 @@ export default function ApplicationPage() {
   const [requiredDocuments, setRequiredDocuments] = useState<RequiredDocument[]>([]);
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [education, setEducation] = useState<Education[]>([]);
+  const [skills, setSkills] = useState<string[]>([]);
+  const [skillsText, setSkillsText] = useState("");
   const [corrections, setCorrections] = useState<Correction[]>([]);
   const [mobile, setMobile] = useState("");
   const [activeStep, setActiveStep] = useState<string>("personal");
@@ -158,22 +160,26 @@ export default function ApplicationPage() {
     setApplication(app as Application | null);
     setRequiredDocuments(configured ?? []);
     if (app) {
-      const [{ data: documentRows, error: documentError }, { data: educationRows, error: educationError }, { data: correctionRows, error: correctionError }] = await Promise.all([
+      const [{ data: documentRows, error: documentError }, { data: educationRows, error: educationError }, { data: skillRows, error: skillsError }, { data: correctionRows, error: correctionError }] = await Promise.all([
         supabase.from("application_documents")
           .select("id,doc_key,original_name,status,reviewer_comment")
           .eq("application_id", app.id).neq("status", "superseded").order("uploaded_at", { ascending: true }),
         supabase.from("application_education")
           .select("id,institution,qualification,completion_year,percentage")
           .eq("application_id", app.id).order("completion_year", { ascending: false }),
+        supabase.from("application_skills").select("skill").eq("application_id", app.id).order("skill"),
         supabase.from("application_corrections")
           .select("item_key,applicant_comment")
           .eq("application_id", app.id).is("resolved_at", null),
       ]);
-      if (documentError || educationError || correctionError) {
+      if (documentError || educationError || skillsError || correctionError) {
         setPageError("Unable to load your saved documents or corrections.");
       } else {
         setDocuments((documentRows ?? []).filter((row): row is UploadedDocument & { doc_key: string } => row.doc_key !== null));
         setEducation(educationRows ?? []);
+        const savedSkills = (skillRows ?? []).map((row) => row.skill);
+        setSkills(savedSkills);
+        setSkillsText(savedSkills.join("\n"));
         setCorrections(correctionRows ?? []);
         const activeDocumentKeys = new Set(
           (documentRows ?? [])
@@ -307,6 +313,21 @@ export default function ApplicationPage() {
     });
     setSaving(false);
     if ("error" in result) setPageError(result.error ?? "Unable to save education details.");
+    else await load();
+  }
+
+  async function handleSkillsSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!application) return;
+    const form = new FormData(event.currentTarget);
+    const skillList = String(form.get("skills") ?? "")
+      .split(/[,\n]/)
+      .map((skill) => skill.trim())
+      .filter(Boolean);
+    setSaving(true);
+    const result = await saveSkills({ applicationId: application.id, skills: skillList });
+    setSaving(false);
+    if ("error" in result) setPageError(result.error ?? "Unable to save skills.");
     else await load();
   }
 
@@ -486,6 +507,14 @@ export default function ApplicationPage() {
             </div>
             <button type="submit" disabled={!application || saving || (isCorrection && !corrections.some((item) => item.item_key === "personal.education"))} className="mt-3 min-h-10 rounded-lg border border-border px-4 text-sm font-semibold disabled:opacity-50">Save education</button>
           </form>
+          <form onSubmit={handleSkillsSubmit} className="mt-4 rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-7">
+            <h2 className="font-semibold">Skills</h2>
+            {isCorrection && corrections.some((item) => item.item_key === "personal.skills") && <p className="mt-2 text-sm text-red-800">{corrections.find((item) => item.item_key === "personal.skills")?.applicant_comment}</p>}
+            <p className="mt-1 text-sm text-muted-foreground">Enter up to 30 skills, separated by commas or new lines.</p>
+            <label htmlFor="application-skills" className="mt-2 block text-sm font-medium">Skills</label>
+            <textarea id="application-skills" name="skills" rows={4} maxLength={2000} value={skillsText} onChange={(event) => setSkillsText(event.currentTarget.value)} className="mt-2 w-full rounded-lg border border-input bg-background p-3 text-sm" />
+            <button type="submit" disabled={!application || saving || (isCorrection && !corrections.some((item) => item.item_key === "personal.skills"))} className="mt-3 min-h-10 rounded-lg border border-border px-4 text-sm font-semibold disabled:opacity-50">Save skills</button>
+          </form>
           </>
         )}
 
@@ -529,6 +558,7 @@ export default function ApplicationPage() {
                 <div><dt className="text-muted-foreground">Mobile</dt><dd className="font-medium">{mobile || "Not entered"}</dd></div>
                 <div><dt className="text-muted-foreground">Address</dt><dd className="font-medium">{[addressPart(application?.address, "line1"), addressPart(application?.address, "city"), addressPart(application?.address, "state"), addressPart(application?.address, "postal_code")].filter(Boolean).join(", ") || "Not entered"}</dd></div>
                 <div className="sm:col-span-2"><dt className="text-muted-foreground">Education</dt><dd className="font-medium">{education.length ? education.map((item) => `${item.qualification} — ${item.institution} (${item.completion_year})`).join("; ") : "No education details entered"}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-muted-foreground">Skills</dt><dd className="font-medium">{skills.length ? skills.join(", ") : "No skills entered"}</dd></div>
               </dl>
               <h3 className="mt-6 font-semibold">Uploaded documents</h3>
               <ul className="mt-2 space-y-2 text-sm">

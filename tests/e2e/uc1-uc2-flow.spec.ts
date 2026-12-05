@@ -25,7 +25,7 @@ async function signIn(page: Page, email: string, password: string) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/dashboard/);
 }
 
@@ -48,7 +48,13 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await applicantPage.getByLabel("Email").fill(applicantEmail);
   await applicantPage.getByLabel("Password").fill(basePassword);
   await applicantPage.getByRole("button", { name: "Create account" }).click();
-  await expect(applicantPage).toHaveURL(/dashboard/);
+  await expect(applicantPage).toHaveURL(/\/auth\/verify$/);
+  const createdUsers = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const createdApplicant = createdUsers.data.users.find((user) => user.email === applicantEmail);
+  expect(createdApplicant).toBeTruthy();
+  const confirmEmail = await adminClient.auth.admin.updateUserById(createdApplicant!.id, { email_confirm: true });
+  expect(confirmEmail.error).toBeNull();
+  await signIn(applicantPage, applicantEmail, basePassword);
   await applicantPage.getByRole("link", { name: "Begin personal details" }).click();
 
   await applicantPage.getByLabel("Full name").fill(applicantName);
@@ -62,6 +68,13 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await applicantPage.getByLabel("Postal code").fill("12345");
   await applicantPage.getByLabel("Emergency contact name").fill("E2E Emergency Contact");
   await applicantPage.getByLabel("Emergency contact mobile").fill("5550105678");
+  await applicantPage.getByText("Identity and bank numbers (encrypted)").click();
+  await applicantPage.getByLabel("PAN").fill("INVALID");
+  await applicantPage.getByRole("button", { name: "Save and continue" }).click();
+  await expect(applicantPage.getByRole("alert").filter({ hasText: "Enter a valid PAN number." })).toBeVisible();
+  await applicantPage.getByLabel("PAN").fill("ABCDE1234F");
+  await applicantPage.getByLabel("Aadhaar").fill("234567890124");
+  await applicantPage.getByLabel("Passport number").fill("A1234567");
   await applicantPage.getByRole("button", { name: "Save and continue" }).click();
   await expect(applicantPage.getByRole("heading", { name: "All documents" })).toBeVisible();
 
@@ -71,6 +84,8 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await applicantPage.getByLabel("Completion year").fill("2022");
   await applicantPage.getByLabel("Percentage").fill("82.5");
   await applicantPage.getByRole("button", { name: "Save education" }).click();
+  await applicantPage.getByLabel("Skills").fill("TypeScript, Customer Support, Data Analysis");
+  await applicantPage.getByRole("button", { name: "Save skills" }).click();
   await applicantPage.getByRole("button", { name: "Documents", exact: true }).click();
 
   const application = await adminClient
@@ -80,6 +95,9 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
     .single();
   expect(application.error).toBeNull();
   const applicationId = application.data!.id;
+  const skillRows = await adminClient.from("application_skills").select("skill").eq("application_id", applicationId).order("skill");
+  expect(skillRows.error).toBeNull();
+  expect(skillRows.data?.map((row) => row.skill)).toEqual(["Customer Support", "Data Analysis", "TypeScript"]);
 
   let failPhotoOnce = true;
   await applicantPage.route("**/api/applications/*/documents", async (route) => {
@@ -116,6 +134,18 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   ] as const) {
     await uploadDocument(applicantPage, label, { name, mimeType: "application/pdf", buffer: fakePdf });
   }
+  const uploadStatuses = await applicantPage.evaluate(async (id: string) => {
+    const statuses: number[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const response = await fetch(`/api/applications/${id}/documents`, {
+        method: "POST",
+        body: new FormData(),
+      });
+      statuses.push(response.status);
+    }
+    return statuses;
+  }, applicationId);
+  expect(uploadStatuses).toEqual([400, 400, 400, 429]);
   await applicantPage.getByRole("button", { name: "Continue to review" }).click();
   const consentBoxes = applicantPage.getByRole("checkbox");
   for (let index = 0; index < await consentBoxes.count(); index += 1) {
@@ -169,11 +199,14 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await adminPage.goto(`/admin/verification/${applicationId}`);
   await adminPage.getByLabel("Re-authenticate to reveal").fill(adminPassword);
   await adminPage.getByRole("button", { name: "Reveal for 30 seconds" }).click();
-  await expect(adminPage.getByRole("alert")).toContainText("Only a verification officer or super administrator");
+  await expect(adminPage.getByRole("alert").filter({ hasText: "Only a verification officer or super administrator" })).toBeVisible();
 
   const officerPage = await browser.newPage();
   await signIn(officerPage, "verification-officer@example.test", officerPassword);
   await officerPage.goto(`/admin/verification/${applicationId}`);
+  await officerPage.getByRole("button", { name: "5. Education", exact: true }).click();
+  await expect(officerPage.getByText("Customer Support")).toBeVisible();
+  await expect(officerPage.getByText("Data Analysis")).toBeVisible();
   await officerPage.getByRole("button", { name: "Pick up application" }).click();
   await expect(officerPage.getByText("Application picked up for review.")).toBeVisible();
   for (const label of [
@@ -256,8 +289,52 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await adminPage.goto("/admin/enrollment");
   const batchRow = adminPage.locator("article").filter({ hasText: applicantName });
   await batchRow.locator('select[name="batchId"]').selectOption({ label: "Batch 1" });
-  await batchRow.getByRole("button", { name: "Assign to batch" }).click();
-  await expect(adminPage.getByText("Applicant assigned to the selected batch and the ID PDF updated.")).toBeVisible();
+  const batchResult = await adminClient.from("batches").select("id,capacity").eq("name", "Batch 1").single();
+  expect(batchResult.error).toBeNull();
+  const users = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const applicantBId = users.data.users.find((user) => user.email === "applicant-b@example.test")?.id;
+  expect(applicantBId).toBeTruthy();
+  const existingMembership = await adminClient.from("batch_members")
+    .select("batch_id").eq("batch_id", batchResult.data!.id).eq("member_id", applicantBId!).maybeSingle();
+  expect(existingMembership.error).toBeNull();
+  const originalCapacity = batchResult.data!.capacity;
+  let capacityChanged = false;
+  let occupantAdded = false;
+  try {
+    const fillBatch = await adminClient.from("batches").update({ capacity: 1 }).eq("id", batchResult.data!.id);
+    expect(fillBatch.error).toBeNull();
+    capacityChanged = true;
+    if (!existingMembership.data) {
+      const addOccupant = await adminClient.from("batch_members").insert({
+        batch_id: batchResult.data!.id,
+        member_id: applicantBId!,
+      });
+      expect(addOccupant.error).toBeNull();
+      occupantAdded = true;
+    }
+    await batchRow.getByRole("button", { name: "Assign to batch" }).click();
+    await expect(adminPage.getByRole("alert").filter({ hasText: "at capacity" })).toBeVisible();
+    const retryBatchRow = adminPage.locator("article").filter({ hasText: applicantName });
+    await retryBatchRow.locator('select[name="batchId"]').selectOption({ label: "Batch 1" });
+    await retryBatchRow.getByLabel(/Capacity override reason/).fill("Temporary overflow approved for the local test.");
+    await retryBatchRow.getByRole("button", { name: "Assign to batch" }).click();
+    await expect(adminPage.getByText("Applicant assigned to the selected batch and the ID PDF updated.")).toBeVisible();
+    const overrideAudit = await adminClient.from("audit_logs").select("metadata")
+      .eq("entity_id", applicationId).eq("action", "application.batch_capacity_override").single();
+    expect(overrideAudit.error).toBeNull();
+    expect(overrideAudit.data?.metadata).toMatchObject({ reason: "Temporary overflow approved for the local test." });
+  } finally {
+    if (occupantAdded) {
+      const removeOccupant = await adminClient.from("batch_members")
+        .delete().eq("batch_id", batchResult.data!.id).eq("member_id", applicantBId!);
+      expect(removeOccupant.error).toBeNull();
+    }
+    if (capacityChanged) {
+      const restoreCapacity = await adminClient.from("batches")
+        .update({ capacity: originalCapacity }).eq("id", batchResult.data!.id);
+      expect(restoreCapacity.error).toBeNull();
+    }
+  }
 
   await applicantPage.goto("/member");
   await expect(applicantPage.getByText("Batch 1", { exact: true })).toBeVisible();

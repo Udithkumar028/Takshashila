@@ -24,6 +24,7 @@ const personalCorrectionKeys = new Set([
   "personal.bank_account",
   "personal.bank_ifsc",
   "personal.education",
+  "personal.skills",
 ]);
 
 async function authorizeReviewer(applicationId: string) {

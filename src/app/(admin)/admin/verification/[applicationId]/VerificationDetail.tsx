@@ -48,6 +48,7 @@ type ReviewDocument = {
   file_sha256: string | null;
 };
 type EducationRow = { id: string; institution: string; qualification: string; completion_year: number; percentage: number | null };
+type SkillRow = { id: string; skill: string };
 type TimelineEntry = { action: string; created_at: string; actor_id: string | null; note?: string | null };
 type FormatHints = { pan: boolean | null; aadhaar: boolean | null; passport: boolean | null; ifsc: boolean | null; passportExpiry: boolean | null };
 type DuplicateSignals = Record<string, boolean>;
@@ -91,6 +92,7 @@ const personalCorrectionOptions: Array<[string, string]> = [
   ["personal.bank_account", "Bank account number"],
   ["personal.bank_ifsc", "Bank IFSC"],
   ["personal.education", "Education details"],
+  ["personal.skills", "Skills"],
 ];
 const duplicateSignalLabels: Array<[string, string]> = [
   ["same_id_and_name", "ID last-four and name used elsewhere"],
@@ -119,6 +121,7 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
   const [documents, setDocuments] = useState<ReviewDocument[]>([]);
   const [requiredKeys, setRequiredKeys] = useState<string[]>([]);
   const [education, setEducation] = useState<EducationRow[]>([]);
+  const [skills, setSkills] = useState<SkillRow[]>([]);
   const [transitions, setTransitions] = useState<Array<{ to_status: string; created_at: string; note: string | null }>>([]);
   const [auditEntries, setAuditEntries] = useState<TimelineEntry[]>([]);
   const [internalNotes, setInternalNotes] = useState<Array<{ body: string; created_at: string; author_id: string }>>([]);
@@ -172,7 +175,7 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
       return;
     }
     setApplication(row);
-    const [{ data: ownerProfile }, { data: documentRows, error: documentsError }, { data: requiredRows, error: requiredError }, { data: educationRows, error: educationError }, { data: transitionRows, error: transitionsError }, { data: notes, error: notesError }, { data: reviews, error: reviewsError }] = await Promise.all([
+    const [{ data: ownerProfile }, { data: documentRows, error: documentsError }, { data: requiredRows, error: requiredError }, { data: educationRows, error: educationError }, { data: skillRows, error: skillsError }, { data: transitionRows, error: transitionsError }, { data: notes, error: notesError }, { data: reviews, error: reviewsError }] = await Promise.all([
       supabase.from("profiles").select("phone").eq("id", row.applicant_id).maybeSingle(),
       supabase.from("application_documents")
         .select("id,doc_key,doc_type,status,reviewer_comment,original_name,storage_path,content_type,uploaded_at,file_sha256")
@@ -180,6 +183,8 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
       supabase.from("required_documents").select("key").eq("required", true).order("sort_order"),
       supabase.from("application_education").select("id,institution,qualification,completion_year,percentage")
         .eq("application_id", applicationId).order("completion_year", { ascending: true }),
+      supabase.from("application_skills").select("id,skill")
+        .eq("application_id", applicationId).order("skill"),
       supabase.from("status_transitions").select("to_status,created_at,note")
         .eq("entity_id", applicationId).order("created_at", { ascending: true }),
       supabase.from("internal_notes").select("body,created_at,author_id")
@@ -188,12 +193,13 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
         .eq("application_id", applicationId).order("created_at", { ascending: false }),
     ]);
     setPhoneLast4(ownerProfile?.phone?.replace(/\s/g, "").slice(-4) ?? null);
-    if (documentsError || requiredError || educationError || transitionsError || notesError || reviewsError) {
+    if (documentsError || requiredError || educationError || skillsError || transitionsError || notesError || reviewsError) {
       setError("Some verification records could not be loaded.");
     }
     setDocuments(documentRows ?? []);
     setRequiredKeys((requiredRows ?? []).map((item) => item.key));
     setEducation(educationRows ?? []);
+    setSkills(skillRows ?? []);
     setTransitions(transitionRows ?? []);
     setInternalNotes(notes ?? []);
     const reviewerIds = [...new Set((reviews ?? []).map((item) => item.reviewer_id))];
@@ -457,6 +463,7 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
                   <div className="mt-3 min-h-0 flex-1 overflow-auto bg-muted">
                     {preview.type?.startsWith("image/") ? (
                       // Document view audit is written before the short-lived URL is returned.
+                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={preview.url} alt={preview.label} style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }} className="mx-auto max-h-[78vh] max-w-full object-contain" />
                     ) : (
                       <iframe title={preview.label} src={preview.url} style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }} className="h-[78vh] w-full" />
@@ -521,8 +528,11 @@ export default function VerificationDetail({ applicationId }: { applicationId: s
               </dl>
             </div>}
             {activeTab === "education" && <div className="mt-4 space-y-2">
+              <h3 className="font-semibold">Education</h3>
               {education.map((item) => <article key={item.id} className="rounded-xl border border-border p-3 text-sm"><p className="font-semibold">{item.qualification} · {item.institution}</p><p className="mt-1 text-muted-foreground">Year {item.completion_year} · {item.percentage === null ? "Percentage not entered" : `${item.percentage}%`}</p></article>)}
               {!education.length && <p className="rounded-xl bg-muted p-4 text-sm">No education details entered.</p>}
+              <h3 className="pt-3 font-semibold">Skills</h3>
+              {skills.length ? <ul className="flex flex-wrap gap-2">{skills.map((item) => <li key={item.id} className="rounded-full border border-border px-3 py-1 text-sm">{item.skill}</li>)}</ul> : <p className="rounded-xl bg-muted p-4 text-sm">No skills entered.</p>}
             </div>}
             {activeTab === "fraud" && <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {duplicateSignalLabels.map(([key, label]) => <div key={key} className={`rounded-xl border p-3 text-sm ${duplicateSignals?.[key] ? "border-red-300 bg-red-50 text-red-900" : "border-border bg-muted/40"}`}><span className="font-semibold">{duplicateSignals?.[key] ? "Signal found" : duplicateSignals ? "No signal" : "Checking…"}</span><p className="mt-1">{label}</p></div>)}

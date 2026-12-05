@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { detectDocumentMime } from "@/lib/validators";
+import { checkApplicationRateLimit } from "@/lib/auth/rate-limit";
 import { createAuthenticatedSupabaseClient, createSupabaseServiceClient } from "@/server/supabase";
 
 const routeParamsSchema = z.string().uuid();
@@ -45,6 +46,8 @@ export async function POST(
   if (application.status !== "registered" && application.status !== "needs_correction") {
     return NextResponse.json({ error: "This application is no longer editable." }, { status: 409 });
   }
+  const rateLimit = await checkApplicationRateLimit(request.headers, "document-upload", authData.user.id);
+  if (rateLimit) return NextResponse.json(await rateLimit.json(), { status: rateLimit.status, headers: rateLimit.headers });
 
   const formData = await request.formData();
   const parsedKey = documentKeySchema.safeParse(formData.get("docKey"));
@@ -134,6 +137,8 @@ export async function DELETE(
     .eq("application_id", parsedId.data)
     .maybeSingle();
   if (documentError || !document) return NextResponse.json({ error: "Document not found or access denied." }, { status: 404 });
+  const rateLimit = await checkApplicationRateLimit(request.headers, "document-delete", authData.user.id);
+  if (rateLimit) return NextResponse.json(await rateLimit.json(), { status: rateLimit.status, headers: rateLimit.headers });
   const { data: objectPath, error: supersedeError } = await supabase.rpc("supersede_application_document", {
     document_id: document.id,
   });

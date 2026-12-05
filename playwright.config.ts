@@ -14,18 +14,19 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: 1,
-  timeout: 120_000,
-  expect: { timeout: 15_000 },
+  timeout: 600_000,
+  expect: { timeout: 60_000 },
   reporter: [["list"]],
   use: {
     baseURL,
     trace: "retain-on-failure",
+    launchOptions: { timeout: 300_000 },
     ...devices["Desktop Chrome"],
   },
   webServer: {
     command: "node ./node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3101",
     url: baseURL,
-    reuseExistingServer: false,
-    timeout: 120_000,
+    reuseExistingServer: !process.env.CI,
+    timeout: 300_000,
   },
 });

@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Wrench } from "lucide-react";
 
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -9,6 +10,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 type RequestRow = { id: string; category: string; description: string; status: string; raised_by: string };
 
 export default function StaffPage() {
+  const router = useRouter();
   const [supabase] = useState(createSupabaseBrowserClient);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -17,9 +19,9 @@ export default function StaffPage() {
   useEffect(() => {
     async function load() {
       const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) { window.location.href = "/login"; return; }
+      if (!auth.user) { router.replace("/login"); return; }
       const { data: profile } = await supabase.from("profiles").select("role").eq("id", auth.user.id).maybeSingle();
-      if (!profile || !["staff", "admin", "super_admin"].includes(profile.role)) { window.location.href = "/dashboard"; return; }
+      if (!profile || !["staff", "admin", "super_admin"].includes(profile.role)) { router.replace("/dashboard"); return; }
       const { data, error: queryError } = await supabase
         .from("maintenance_requests")
         .select("id,category,description,status,raised_by")
@@ -29,7 +31,7 @@ export default function StaffPage() {
       setLoading(false);
     }
     void load();
-  }, [supabase]);
+  }, [router, supabase]);
 
   async function createRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -15,7 +15,12 @@ const securityHeaders = [
   { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
 ];
 
+const allowedDevOrigins = process.env.DEV_ALLOWED_ORIGIN
+  ? [process.env.DEV_ALLOWED_ORIGIN]
+  : undefined;
+
 const nextConfig: NextConfig = {
+  ...(allowedDevOrigins ? { allowedDevOrigins } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["pdf-lib", "qrcode"],

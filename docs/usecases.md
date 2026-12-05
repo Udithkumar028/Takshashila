@@ -16,6 +16,8 @@
 4. **Data created:** Application personal fields, encrypted identity values and last-four indexes, profile mobile, and saved step progress.
 5. **Errors:** Invalid or incomplete fields, a future date of birth, an unauthorized application, or a database error prevents saving and is shown beside the form.
 
+Identity saves validate Aadhaar checksum and PAN/passport formats server-side before encryption. Education and up to 30 unique applicant skills are collected separately; staff can read the saved skills during guided verification.
+
 ## UC1.3 Documents
 
 1. **Actor:** Applicant. **Trigger:** The applicant opens Documents.
@@ -80,4 +82,4 @@
 2. An authorized officer records a complete manual verification pass (`waiting` -> `manually_verified`). An administrator enrolls the applicant and sets their member role at enrollment (`manually_verified` -> `enrolled`), records physical verification of originals against the three configured sets (`enrolled` -> `physically_verified`), generates an ID (`physically_verified` -> `id_generated`), then assigns a batch (`id_generated` -> `active_in_batch`).
 3. **Status before and after:** `waiting` -> `manually_verified` -> `enrolled` -> `physically_verified` -> `id_generated` -> `active_in_batch`.
 4. **Data created:** Manual verification review, enrollment with role, physical verification record, ID card, batch membership, and database status/audit transitions.
-5. **Errors:** Incomplete review or physical set, missing enrollment/ID/batch data, invalid role, insufficient permissions, or an illegal transition blocks that stage and leaves the prior status unchanged.
+5. **Errors:** Incomplete review or physical set, missing enrollment/ID/batch data, invalid role, insufficient permissions, or an illegal transition blocks that stage and leaves the prior status unchanged. A full batch can be exceeded only by an administrator/super administrator with a required, audited reason; assignment is serialized against concurrent requests.

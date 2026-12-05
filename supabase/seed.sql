@@ -1,8 +1,7 @@
 insert into public.batches (name, sequence, capacity, status)
 values
   ('Batch 1', 1, 30, 'forming'),
-  ('Batch 2', 2, 30, 'forming'),
-  ('Batch 3', 3, 30, 'forming')
+  ('Batch 2', 2, 30, 'forming')
 on conflict (sequence) do update
 set name = excluded.name,
     capacity = excluded.capacity,

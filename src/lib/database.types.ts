@@ -216,6 +216,35 @@ export type Database = {
           },
         ]
       }
+      application_skills: {
+        Row: {
+          application_id: string
+          created_at: string
+          id: string
+          skill: string
+        }
+        Insert: {
+          application_id: string
+          created_at?: string
+          id?: string
+          skill: string
+        }
+        Update: {
+          application_id?: string
+          created_at?: string
+          id?: string
+          skill?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_skills_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       application_corrections: {
         Row: {
           applicant_comment: string
@@ -1305,12 +1334,24 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      consume_auth_rate_limit: {
+        Args: {
+          p_scope: string
+          p_subject_hash: string
+          p_limit: number
+          p_window_seconds: number
+        }
+        Returns: {
+          allowed: boolean
+          retry_after_seconds: number
+        }[]
+      }
       audit_application_document_view: { Args: { document_id: string }; Returns: undefined }
       audit_id_card_download: { Args: { p_card_id: string }; Returns: undefined }
       audit_sensitive_reveal: { Args: { application_id: string }; Returns: undefined }
       application_duplicate_signals: { Args: { p_application_id: string }; Returns: Json }
       admin_assign_application_batch_with_pdf: {
-        Args: { p_application_id: string; p_batch_id: string; p_pdf_path: string }
+        Args: { p_application_id: string; p_batch_id: string; p_pdf_path: string; p_override_reason: string }
         Returns: undefined
       }
       admin_assign_application_batch: {
@@ -1375,6 +1416,10 @@ export type Database = {
       }
       resolve_application_correction: {
         Args: { p_application_id: string; p_item_key: string }
+        Returns: undefined
+      }
+      replace_application_skills: {
+        Args: { p_application_id: string; p_skills: string[] }
         Returns: undefined
       }
     }

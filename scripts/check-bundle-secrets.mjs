@@ -23,7 +23,7 @@ const forbiddenValues = forbiddenNames
   .filter(
     (value) => typeof value === "string" && value.length >= 16 && !value.startsWith("replace-with"),
   )
-  .map((value) => value.slice(0, 16));
+  .flatMap((value) => (value.length >= 32 ? [value, value.slice(-16)] : [value]));
 
 function* walk(dir) {
   for (const entry of readdirSync(dir)) {

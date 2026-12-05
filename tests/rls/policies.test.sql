@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(14);
+select plan(19);
 
 select is(
   (
@@ -63,6 +63,9 @@ values
     date '2000-01-02',
     '{}'::jsonb
   );
+
+insert into public.application_skills (application_id, skill)
+values ('10000000-0000-4000-8000-000000000001', 'Test Skill');
 
 update public.applications
 set progress = '{"personal":true,"review":true}'::jsonb
@@ -126,6 +129,13 @@ select is(
 );
 
 select is(
+  (select count(*) from public.application_skills
+   where application_id = '10000000-0000-4000-8000-000000000001'),
+  0::bigint,
+  'applicant B cannot read applicant A skills'
+);
+
+select is(
   (select count(*) from storage.objects
    where bucket_id = 'application-docs'
      and name like '00000000-0000-4000-8000-000000000001/%'),
@@ -141,6 +151,7 @@ select throws_ok(
 );
 
 reset role;
+select set_config('request.jwt.claim.sub', '', true);
 update public.profiles
 set role = 'admin'
 where id = '00000000-0000-4000-8000-000000000002';
@@ -152,6 +163,47 @@ select throws_ok(
   '42501',
   'Sensitive data reveal is not authorized',
   'plain admin cannot reveal sensitive values'
+);
+
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001', true);
+
+select throws_ok(
+  $$insert into public.application_skills (application_id, skill)
+    values ('10000000-0000-4000-8000-000000000001', 'Uncontrolled Skill')$$,
+  '42501',
+  'permission denied for table application_skills',
+  'applicant cannot bypass the validated skills RPC'
+);
+
+select lives_ok(
+  $$select public.replace_application_skills(
+    '10000000-0000-4000-8000-000000000001',
+    array['Communication', 'TypeScript']
+  )$$,
+  'applicant can save skills on their own editable application'
+);
+
+select is(
+  (select count(*) from public.application_skills
+   where application_id = '10000000-0000-4000-8000-000000000001'),
+  2::bigint,
+  'skills replacement is applied atomically'
+);
+
+reset role;
+update public.profiles set role = 'applicant'
+where id = '00000000-0000-4000-8000-000000000002';
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', true);
+
+select throws_ok(
+  $$select public.replace_application_skills(
+    '10000000-0000-4000-8000-000000000001',
+    array['Unauthorized Skill']
+  )$$,
+  '42501',
+  'This application is not editable by this applicant',
+  'applicant cannot replace another applicant skills'
 );
 
 select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001', true);

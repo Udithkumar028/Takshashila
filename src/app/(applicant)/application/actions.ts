@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 import { z } from "zod";
 
 import { canRevealSensitiveValues } from "@/lib/authorization";
+import { checkApplicationRateLimit, rateLimitErrorMessage } from "@/lib/auth/rate-limit";
 import type { Database } from "@/lib/database.types";
+import { isValidAadhaar, isValidIfsc, isValidPan, isValidPassport } from "@/lib/validators";
 import { decryptApplicationSensitiveValue, encryptApplicationSensitiveValue } from "@/server/crypto";
 import { createAuthenticatedSupabaseClient } from "@/server/supabase";
 
@@ -41,6 +43,15 @@ const educationSchema = z.object({
       percentage: z.coerce.number().min(0).max(100).nullable(),
     }),
   ).max(8),
+});
+
+const skillsSchema = z.object({
+  applicationId: applicationIdSchema,
+  skills: z.array(z.string().trim().min(2).max(60)).max(30),
+}).superRefine(({ skills }, context) => {
+  if (new Set(skills.map((skill) => skill.toLowerCase())).size !== skills.length) {
+    context.addIssue({ code: "custom", message: "Remove duplicate skills." });
+  }
 });
 
 function lastFour(value: string): string | null {
@@ -93,6 +104,12 @@ export async function savePersonalDetails(input: unknown) {
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the personal details and try again." };
   const form = parsed.data;
   if (form.applicationId !== idResult.data.applicationId) return { error: "The application reference changed." };
+  if (form.pan.trim() && !isValidPan(form.pan)) return { error: "Enter a valid PAN number." };
+  if (form.aadhaar.trim() && !isValidAadhaar(form.aadhaar)) return { error: "Enter a valid Aadhaar number." };
+  if (form.passport.trim() && !isValidPassport(form.passport)) return { error: "Enter a valid passport number." };
+  if (form.bankIfsc.trim() && !isValidIfsc(form.bankIfsc)) return { error: "Enter a valid IFSC code." };
+  const rateLimit = await checkApplicationRateLimit(await headers(), "application-mutation", context.user.id);
+  if (rateLimit) return { error: await rateLimitErrorMessage(rateLimit) };
   const { data: previousApplication, error: previousError } = context.application
     ? await context.supabase.from("applications")
       .select("full_name,dob,gender,address,emergency_contact_name,emergency_contact_phone,pan_encrypted,pan_last4,aadhaar_encrypted,aadhaar_last4,passport_encrypted,passport_last4,passport_expiry,bank_account_encrypted,bank_last4,bank_ifsc")
@@ -218,6 +235,8 @@ export async function saveEducation(input: unknown) {
   if (!context.ok) return { error: context.error };
   const parsed = educationSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the education details and try again." };
+  const rateLimit = await checkApplicationRateLimit(await headers(), "application-mutation", context.user.id);
+  if (rateLimit) return { error: await rateLimitErrorMessage(rateLimit) };
   if (context.application?.status === "needs_correction") {
     const { data: correction, error: correctionError } = await context.supabase
       .from("application_corrections")
@@ -261,6 +280,34 @@ export async function saveEducation(input: unknown) {
   return { success: true };
 }
 
+export async function saveSkills(input: unknown) {
+  const idResult = z.object({ applicationId: applicationIdSchema }).safeParse(input);
+  if (!idResult.success) return { error: "The application reference is invalid." };
+  const context = await getApplicantContext(idResult.data.applicationId);
+  if (!context.ok) return { error: context.error };
+  const parsed = skillsSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the skills and try again." };
+  const rateLimit = await checkApplicationRateLimit(await headers(), "application-mutation", context.user.id);
+  if (rateLimit) return { error: await rateLimitErrorMessage(rateLimit) };
+  if (context.application?.status === "needs_correction") {
+    const { data: correction, error } = await context.supabase
+      .from("application_corrections")
+      .select("id")
+      .eq("application_id", idResult.data.applicationId)
+      .eq("item_key", "personal.skills")
+      .is("resolved_at", null)
+      .maybeSingle();
+    if (error) return { error: "Unable to verify the requested skills correction." };
+    if (!correction) return { error: "Skills were not flagged for correction." };
+  }
+  const { error } = await context.supabase.rpc("replace_application_skills", {
+    p_application_id: idResult.data.applicationId,
+    p_skills: parsed.data.skills,
+  });
+  if (error) return { error: "Unable to save the skills. Please try again." };
+  return { success: true };
+}
+
 function documentType(key: string): Database["public"]["Enums"]["doc_type"] {
   if (key === "photo" || key === "aadhaar" || key === "pan" || key === "passport" || key === "bank_proof") return key;
   return "education";
@@ -277,6 +324,8 @@ export async function saveConsentAndSubmit(input: unknown) {
     documentKeys: z.array(z.string().min(1)).min(1),
   }).safeParse(input);
   if (!parsed.success) return { error: "Accept the application and document consent to continue." };
+  const rateLimit = await checkApplicationRateLimit(await headers(), "application-mutation", context.user.id);
+  if (rateLimit) return { error: await rateLimitErrorMessage(rateLimit) };
 
   const { data: configuredDocuments, error: requiredError } = await context.supabase
     .from("required_documents")

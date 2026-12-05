@@ -9,7 +9,8 @@ Legend: C = create, R = read, U = update, D = delete. "own" = own rows only. "-"
 | profiles | RU own | RU own | R staff directory | R linked | R all | RU all | CRUD all |
 | applications | CR own (no status writes) | R own | - | - | R all | R all | R all |
 | applications (status) | - | - | - | - | via RPC | via RPC | via RPC |
-| application_documents | CR own | R own | - | - | R all + verify | R all | RUD all |
+| application_documents | CR own (writes via RPC) | R own | - | - | R all + verify status (RPC) | R all | R all |
+| application_skills | CR own (validated RPC) | R own | - | - | R all | R all | R all |
 | consents | C own, R own | R own | - | C (share) | R all | R all | R all |
 | verification_reviews | - | - | - | - | CR own | R all | R all |
 | internal_notes | - | - | - | - | CR | CR | CRUD |
@@ -32,3 +33,6 @@ Legend: C = create, R = read, U = update, D = delete. "own" = own rows only. "-"
 - Consultants see only members linked to them through a consent-backed consultant_links row.
 - Full sensitive values (PAN, bank account) are never returned by normal queries; only the reveal action returns them, after password re-authentication, and it writes an audit row.
 - Applicants cannot change their own role or application status.
+- Applicants manage application-specific skills only through the validated `replace_application_skills` RPC; reviewers can read but not write them.
+- Application document rows and the storage paths they reference are written only through `register_application_document`, `supersede_application_document` and `review_application_document`; direct table writes are denied.
+- Batch capacity overrides are limited to administrators and super administrators, require a reason, and are audited by the database function.

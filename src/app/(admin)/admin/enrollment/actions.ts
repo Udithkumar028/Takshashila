@@ -333,6 +333,8 @@ export async function assignApplicationBatch(formData: FormData) {
   if (!context.ok) failAction(context.error);
   const batchId = z.string().uuid().safeParse(formData.get("batchId"));
   if (!batchId.success) failAction("Choose a valid batch.");
+  const overrideReason = z.string().trim().max(500).safeParse(formData.get("overrideReason") ?? "");
+  if (!overrideReason.success) failAction("The capacity override reason must be 500 characters or fewer.");
   if (context.application.status !== "id_generated") failAction("Generate the member ID before assigning a batch.");
 
   const details = await loadCardDetails(actor, context.application.id);
@@ -378,6 +380,7 @@ export async function assignApplicationBatch(formData: FormData) {
     p_application_id: context.application.id,
     p_batch_id: batchId.data,
     p_pdf_path: upload.path,
+    p_override_reason: overrideReason.data,
   });
   if (error) {
     const cleanupError = await removeUploadedPdf(upload.path);

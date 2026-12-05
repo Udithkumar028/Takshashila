@@ -74,6 +74,7 @@ export function DocumentBar({
           <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted text-primary">
             {previewUrl ? (
               // The signed URL is short-lived and the view has already been audited.
+              // eslint-disable-next-line @next/next/no-img-element
               <img src={previewUrl} alt={`Preview of ${config.label}`} className="size-11 rounded-xl object-cover" />
             ) : <FileText aria-hidden="true" className="size-5" />}
           </div>
