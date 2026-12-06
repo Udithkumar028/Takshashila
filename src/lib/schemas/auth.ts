@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const otpSchema = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code.");
-const passwordSchema = z.string().min(12, "Use at least 12 characters.").max(128);
+const passwordSchema = z.string().min(6, "Use at least 6 characters.").max(128);
 const fullNameSchema = z.string().trim().min(2).max(120);
 const phoneSchema = z
   .string()

@@ -126,7 +126,10 @@ export async function POST(request: Request) {
       });
       if (error) {
         if (error.code === "user_already_exists") {
-          return Response.json({ status: "check_email", redirectTo: "/auth/verify" });
+          return Response.json(
+            { error: "An account with this email already exists. Please sign in instead." },
+            { status: 409, headers: { "Cache-Control": "no-store" } },
+          );
         }
         return authErrorResponse(error);
       }
