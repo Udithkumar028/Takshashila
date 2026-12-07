@@ -48,13 +48,7 @@ test("completes UC1 and UC2 including guard failures, ID PDF and member dashboar
   await applicantPage.getByLabel("Email").fill(applicantEmail);
   await applicantPage.getByLabel("Password").fill(basePassword);
   await applicantPage.getByRole("button", { name: "Create account" }).click();
-  await expect(applicantPage).toHaveURL(/\/auth\/verify$/);
-  const createdUsers = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const createdApplicant = createdUsers.data.users.find((user) => user.email === applicantEmail);
-  expect(createdApplicant).toBeTruthy();
-  const confirmEmail = await adminClient.auth.admin.updateUserById(createdApplicant!.id, { email_confirm: true });
-  expect(confirmEmail.error).toBeNull();
-  await signIn(applicantPage, applicantEmail, basePassword);
+  await expect(applicantPage).toHaveURL(/dashboard/);
   await applicantPage.getByRole("link", { name: "Begin personal details" }).click();
 
   await applicantPage.getByLabel("Full name").fill(applicantName);

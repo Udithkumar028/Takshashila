@@ -1,7 +1,7 @@
 import { authRequestSchema } from "@/lib/schemas/auth";
 import { checkAuthRateLimit } from "@/lib/auth/rate-limit";
 import { isSameOriginAuthRequest } from "@/lib/auth/request-origin";
-import { createAuthenticatedSupabaseClient } from "@/server/supabase";
+import { createAuthenticatedSupabaseClient, createSupabaseServiceClient } from "@/server/supabase";
 
 const rateLimitActions = {
   signup: "signup",
@@ -116,34 +116,47 @@ export async function POST(request: Request) {
 
   switch (input.action) {
     case "signup": {
-      const { data, error } = await supabase.auth.signUp({
+      const service = createSupabaseServiceClient();
+      const { data: created, error: createError } = await service.auth.admin.createUser({
         email: input.email,
         password: input.password,
-        options: {
-          data: { full_name: input.fullName, phone: input.phone ?? null },
-          emailRedirectTo: siteUrl("/auth/callback?next=%2Fauth%2Fverify"),
-        },
+        email_confirm: true,
+        user_metadata: { full_name: input.fullName, phone: input.phone ?? null },
       });
-      if (error) {
-        if (error.code === "user_already_exists") {
+      if (createError) {
+        if (
+          createError.code === "email_exists"
+          || createError.code === "user_already_exists"
+          || /already.*(registered|exists)/i.test(createError.message)
+        ) {
           return Response.json(
             { error: "An account with this email already exists. Please sign in instead." },
             { status: 409, headers: { "Cache-Control": "no-store" } },
           );
         }
-        return authErrorResponse(error);
+        return authErrorResponse(createError);
       }
-      if (data.session && data.user) {
-        const redirectTo = await dashboardPathForUser(supabase, data.user.id);
-        if (!redirectTo) {
-          return Response.json(
-            { error: "Your account was created, but its profile is still being prepared. Try signing in shortly." },
-            { status: 503, headers: { "Cache-Control": "no-store" } },
-          );
-        }
-        return Response.json({ status: "authenticated", redirectTo }, { headers: { "Cache-Control": "no-store" } });
+      if (!created.user) {
+        return Response.json(
+          { error: "Unable to create account. Please try again." },
+          { status: 502, headers: { "Cache-Control": "no-store" } },
+        );
       }
-      return Response.json({ status: "check_email", redirectTo: "/auth/verify" }, { headers: { "Cache-Control": "no-store" } });
+
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: input.email,
+        password: input.password,
+      });
+      if (signInError) return authErrorResponse(signInError);
+      const signedInUser = data.user ?? created.user;
+      const redirectTo = await dashboardPathForUser(supabase, signedInUser.id);
+      if (!redirectTo) {
+        return Response.json(
+          { error: "Your account was created, but its profile is still being prepared. Try signing in shortly." },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return Response.json({ status: "authenticated", redirectTo }, { headers: { "Cache-Control": "no-store" } });
     }
 
     case "login": {
